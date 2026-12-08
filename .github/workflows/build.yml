@@ -1,0 +1,48 @@
+name: Build, SBOM and Scan
+
+on:
+    workflow_call:
+
+permissions:
+    contents: read
+
+env:
+    IMAGE: "${{ github.event.repository.name }}:${{ github.sha }}" 
+
+jobs:
+    build:
+        name: Build, SBOM and Scan
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                persist-credentials: false
+
+            - name: Build Image
+              run: docker build -t "$IMAGE" .
+
+            - name: Generate SBOM
+              uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+              with:
+                scan-type: image
+                scan-ref: ${{ env.IMAGE }}
+                format: spdx-json
+                output: sbom.spdx.json
+
+            - name: Store SBOM
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              with:
+                name: sbom-${{ github.sha }}
+                path: sbom.spdx.json
+                retention-days: 90
+
+            - name: Scan SBOM
+              uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+              with:
+                scan-type: sbom
+                scan-ref: sbom.spdx.json
+                severity: CRITICAL
+                exit-code: '1'
+                format: table
