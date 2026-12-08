@@ -16,7 +16,7 @@ jobs:
 
         steps:
             - name: Checkout Code
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                 persist-credentials: false
 
@@ -24,25 +24,25 @@ jobs:
               run: docker build -t "$IMAGE" .
 
             - name: Generate SBOM
-              uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+              uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
               with:
-                scan-type: image
-                scan-ref: ${{ env.IMAGE }}
+                image: ${{ env.IMAGE }}
                 format: spdx-json
-                output: sbom.spdx.json
+                output-file: sbom.spdx.json
+                upload-artifact: false
 
             - name: Store SBOM
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                 name: sbom-${{ github.sha }}
                 path: sbom.spdx.json
+                if-no-files-found: error
                 retention-days: 90
 
             - name: Scan SBOM
-              uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+              uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
               with:
-                scan-type: sbom
-                scan-ref: sbom.spdx.json
-                severity: CRITICAL
-                exit-code: '1'
-                format: table
+                sbom: sbom.spdx.json
+                severity-cutoff: critical
+                fail-build: true
+                output-format: table
