@@ -2,6 +2,10 @@ name: Build, Scan, Push and Sign
 
 on:
     workflow_call:
+      outputs:
+        digest:
+          description: Digest of the pushed image (empty on PR runs)
+          value: ${{ jobs.build.outputs.digest }}
 
 permissions:
     contents: read
@@ -16,6 +20,8 @@ jobs:
     build:
         name: Build, Scan, Push and Sign
         runs-on: ubuntu-latest
+        outputs:
+          digest: ${{ steps.push.outputs.digest }}
 
         steps:
             - name: Checkout Code
@@ -63,8 +69,9 @@ jobs:
                 ECR_IMAGE="$REGISTRY/$IMAGE"                     # ECR repo name matches the GitHub repo name
                 docker tag "$IMAGE" "$ECR_IMAGE"
                 docker push "$ECR_IMAGE"
-                DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$ECR_IMAGE")
-                echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+                IMAGE_REF=$(docker inspect --format '{{index .RepoDigests 0}}' "$ECR_IMAGE")
+                echo "image_ref=$IMAGE_REF" >> "$GITHUB_OUTPUT"
+                echo "digest=${IMAGE_REF#*@}" >> "$GITHUB_OUTPUT"
 
             - name: Set up Cosign
               if: env.IS_MAIN == 'true'
@@ -73,12 +80,12 @@ jobs:
             - name: Sign Image
               if: env.IS_MAIN == 'true'
               env:
-                DIGEST: ${{ steps.push.outputs.digest }}
-              run: cosign sign --yes "$DIGEST"
+                IMAGE_REF: ${{ steps.push.outputs.image_ref }}
+              run: cosign sign --yes "$IMAGE_REF"
 
             - name: Attest SBOM
               if: env.IS_MAIN == 'true'
               env:
-                DIGEST: ${{ steps.push.outputs.digest }}
+                IMAGE_REF: ${{ steps.push.outputs.image_ref }}
               run: |
-                cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$DIGEST"
+                cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$IMAGE_REF"
