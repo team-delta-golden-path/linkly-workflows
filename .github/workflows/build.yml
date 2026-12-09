@@ -1,17 +1,20 @@
-name: Build, SBOM and Scan
+name: Build, Scan, Push and Sign
 
 on:
     workflow_call:
 
 permissions:
     contents: read
+    id-token: write
 
 env:
-    IMAGE: "${{ github.event.repository.name }}:${{ github.sha }}" 
+    IMAGE: "${{ github.event.repository.name }}:${{ github.sha }}"
+    AWS_REGION: eu-west-2
+    IS_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
     build:
-        name: Build, SBOM and Scan
+        name: Build, Scan, Push and Sign
         runs-on: ubuntu-latest
 
         steps:
@@ -31,14 +34,6 @@ jobs:
                 output-file: sbom.spdx.json
                 upload-artifact: false
 
-            - name: Store SBOM
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                name: sbom-${{ github.sha }}
-                path: sbom.spdx.json
-                if-no-files-found: error
-                retention-days: 90
-
             - name: Scan SBOM
               uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
               with:
@@ -46,3 +41,44 @@ jobs:
                 severity-cutoff: high # Includes critical
                 fail-build: true
                 output-format: table
+
+            - name: Configure AWS Credentials
+              uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+              if: env.IS_MAIN == 'true'
+              with:
+                role-to-assume: arn:aws:iam::113016737928:role/github-actions-ecr-push
+                aws-region: ${{ env.AWS_REGION }}
+
+            - name: Login to Amazon ECR
+              if: env.IS_MAIN == 'true'
+              id: login-ecr
+              uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+            - name: Push Image to ECR
+              if: env.IS_MAIN == 'true'
+              id: push
+              env:
+                REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+              run: |
+                ECR_IMAGE="$REGISTRY/$IMAGE"                     # ECR repo name matches the GitHub repo name
+                docker tag "$IMAGE" "$ECR_IMAGE"
+                docker push "$ECR_IMAGE"
+                DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$ECR_IMAGE")
+                echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+            - name: Set up Cosign
+              if: env.IS_MAIN == 'true'
+              uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+            - name: Sign Image
+              if: env.IS_MAIN == 'true'
+              env:
+                DIGEST: ${{ steps.push.outputs.digest }}
+              run: cosign sign --yes "$DIGEST"
+
+            - name: Attest SBOM
+              if: env.IS_MAIN == 'true'
+              env:
+                DIGEST: ${{ steps.push.outputs.digest }}
+              run: |
+                cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$DIGEST"
