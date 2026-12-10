@@ -48,6 +48,7 @@ jobs:
                 severity: HIGH,CRITICAL
                 exit-code: '1'
                 format: table
+                skip-setup-trivy: true
 
             - name: Configure AWS Credentials
               uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
