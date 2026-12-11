@@ -83,11 +83,26 @@ jobs:
               if: env.IS_MAIN == 'true'
               env:
                 IMAGE_REF: ${{ steps.push.outputs.image_ref }}
-              run: cosign sign --yes "$IMAGE_REF"
+              run: |
+                for delay in 5 10 20 40 0; do
+                  cosign sign --yes "$IMAGE_REF" && exit 0
+                  [ "$delay" -eq 0 ] && break
+                  echo "Signing failed, retrying in ${delay}s"
+                  sleep "$delay"
+                done
+                echo "Signing failed after 5 attempts, check status.sigstore.dev" >&2
+                exit 1
 
             - name: Attest SBOM
               if: env.IS_MAIN == 'true'
               env:
                 IMAGE_REF: ${{ steps.push.outputs.image_ref }}
               run: |
-                cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$IMAGE_REF"
+                for delay in 5 10 20 40 0; do
+                  cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$IMAGE_REF" && exit 0
+                  [ "$delay" -eq 0 ] && break
+                  echo "Attestation failed, retrying in ${delay}s"
+                  sleep "$delay"
+                done
+                echo "Attestation failed after 5 attempts, check status.sigstore.dev" >&2
+                exit 1
