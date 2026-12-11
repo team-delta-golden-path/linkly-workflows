@@ -81,13 +81,22 @@ jobs:
 
             - name: Sign Image
               if: env.IS_MAIN == 'true'
-              env:
-                IMAGE_REF: ${{ steps.push.outputs.image_ref }}
-              run: cosign sign --yes "$IMAGE_REF"
-
-            - name: Attest SBOM
-              if: env.IS_MAIN == 'true'
+              timeout-minutes: 5
               env:
                 IMAGE_REF: ${{ steps.push.outputs.image_ref }}
               run: |
-                cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$IMAGE_REF"
+                until cosign sign --yes "$IMAGE_REF"; do
+                  echo "Signing failed, retrying in 10s"
+                  sleep 10
+                done
+
+            - name: Attest SBOM
+              if: env.IS_MAIN == 'true'
+              timeout-minutes: 5
+              env:
+                IMAGE_REF: ${{ steps.push.outputs.image_ref }}
+              run: |
+                until cosign attest --yes --predicate sbom.spdx.json --type spdxjson "$IMAGE_REF"; do
+                  echo "Attestation failed, retrying in 10s"
+                  sleep 10
+                done
