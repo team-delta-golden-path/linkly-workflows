@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   build:
-    uses: team-delta-golden-path/linkly-workflows/.github/workflows/build.yml@v2.0.0
+    uses: team-delta-golden-path/linkly-workflows/.github/workflows/build.yml@v2.0.1
 ```
 
 ### Before a service's first push to main
@@ -39,6 +39,12 @@ jobs:
 | Output | Value |
 | --- | --- |
 | `digest` | The pushed image digest, `sha256:...` only, for `imageDigest` in the gitops files (ADR-0005). Empty on pull request runs. |
+
+### Retries when Sigstore fails
+
+Keyless signing depends on Sigstore's public Rekor transparency log, which sometimes returns errors. The sign and attest steps each try up to 5 times, waiting 5, 10, 20 and then 40 seconds between attempts. A healthy run takes no extra time, and a failing step waits at most 75 seconds before failing with a message pointing to status.sigstore.dev.
+
+If a main run still fails after the push, re-running it does not help: ECR tags are immutable, and a re-run rebuilds the image under the same tag, which ECR rejects. Check status.sigstore.dev, then merge a new commit to main once Rekor is healthy.
 
 ### Signing identity
 
