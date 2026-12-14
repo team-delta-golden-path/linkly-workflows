@@ -54,7 +54,7 @@ jobs:
               uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
               if: env.IS_MAIN == 'true'
               with:
-                role-to-assume: arn:aws:iam::113016737928:role/github-actions-ecr-push
+                role-to-assume: arn:aws:iam::338598051212:role/github-actions-ecr-push
                 aws-region: ${{ env.AWS_REGION }}
 
             - name: Login to Amazon ECR
