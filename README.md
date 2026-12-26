@@ -24,14 +24,14 @@ permissions:
 
 jobs:
   build:
-    uses: team-delta-golden-path/linkly-workflows/.github/workflows/build.yml@v2.0.1
+    uses: team-delta-golden-path/linkly-workflows/.github/workflows/build.yml@v2.0.3
 ```
 
 ### Before a service's first push to main
 
 - The caller must grant `id-token: write`, or the OIDC login to AWS and the cosign signing both fail.
-- An ECR repository with exactly the same name as the GitHub repo must exist. Add the name to `repository_names` in the `ecr` module in linkly-platform bootstrap.
-- The service repo must be trusted by the ECR push role (`github_repos` in the `ecr_push_role` module in bootstrap).
+- A service requested through the issue form needs no manual ECR setup. The repositories apply in linkly-platform creates its `linkly-ecr-push-<service>` role, and the ECR repository is created on the first push.
+- Only `linkly-service-template` and `linkly-shortener` use the shared `github-actions-ecr-push` role and are listed in bootstrap (the `ecr` and `ecr_push_role` modules).
 - The repo needs a `Dockerfile` at its root.
 
 ### Outputs
