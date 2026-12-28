@@ -1,17 +1,29 @@
 # linkly-workflows
 
-Shared, versioned GitHub Actions workflows used by every Linkly service repo. Services call them by release tag, never by branch (ADR-0011).
+The shared GitHub Actions workflow that builds, checks and signs the container image for each Linkly service. It lives in one place, so every service gets the same security checks without looking after its own pipeline.
 
-## build.yml
+## How it works
 
-Builds the service's image, generates an SPDX SBOM and scans it with Trivy, failing on HIGH or CRITICAL findings.
+1. A service repository calls the workflow at a fixed release, such as `v2.0.3`.
+2. The workflow builds the service's image and lists every package inside it. This list is called an SBOM (software bill of materials).
+3. Trivy, a security scanner, checks the list. The build stops if it finds a high or critical vulnerability.
+4. On a pull request, the run ends there. On a push to `main`, the workflow also publishes the image to Amazon ECR, the AWS image registry. It then signs the image and attaches the SBOM.
 
-- On pull requests it stops there. Nothing is pushed or signed.
-- On a push to main it also pushes the image to ECR, signs the digest with cosign keyless and attaches the SBOM as a signed attestation.
+## What's inside
 
-### Calling it
+| Path | What it does |
+| --- | --- |
+| `.github/workflows/build.yml` | Builds, scans, publishes and signs a service's image |
+| `.github/CODEOWNERS` | Asks the team to review every pull request |
+| [`docs/build-workflow.md`](docs/build-workflow.md) | Explains AWS access, retries, signatures and releases |
+
+## How to use it
+
+Services created with the [New service form](https://github.com/team-delta-golden-path/linkly-golden-path/issues/new?template=new-service.yml) already call this workflow. The call lives in the service's own `.github/workflows/build.yml`:
 
 ```yaml
+name: Build, Scan, Push and Sign
+
 on:
   pull_request:
     branches: [main]
@@ -27,30 +39,20 @@ jobs:
     uses: team-delta-golden-path/linkly-workflows/.github/workflows/build.yml@v2.0.3
 ```
 
-### Before a service's first push to main
+- **Build a service.** Keep a `Dockerfile` at the root of the repository and open a pull request.
+- **Publish an image.** Merge the pull request into `main`.
+- **Change the workflow.** Open a pull request here, then follow the [release steps](docs/build-workflow.md#release-a-new-version).
 
-- The caller must grant `id-token: write`, or the OIDC login to AWS and the cosign signing both fail.
-- A service requested through the issue form needs no manual ECR setup. The repositories apply in linkly-platform creates its `linkly-ecr-push-<service>` role, and the ECR repository is created on the first push.
-- Only `linkly-service-template` and `linkly-shortener` use the shared `github-actions-ecr-push` role and are listed in bootstrap (the `ecr` and `ecr_push_role` modules).
-- The repo needs a `Dockerfile` at its root.
+## Good to know
 
-### Outputs
+- **Only `main` is published.** Pull requests are built and scanned, but their images are never pushed or signed.
+- **No stored keys.** AWS login and signing both use short-lived credentials from GitHub, so there are no keys to store or replace.
+- **Signatures are enforced.** The dev and prod clusters only run service images signed by a release of this workflow.
+- **Upgrades are deliberate.** Services call a release tag, so a change here reaches a service only when its version is updated.
+- **Brief signing outages are handled.** Signing is tried up to five times if the public signing service has a problem.
 
-| Output | Value |
-| --- | --- |
-| `digest` | The pushed image digest, `sha256:...` only, for `imageDigest` in the gitops files (ADR-0005). Empty on pull request runs. |
+## Learn more
 
-### Retries when Sigstore fails
-
-Keyless signing depends on Sigstore's public Rekor transparency log, which sometimes returns errors. The sign and attest steps each try up to 5 times, waiting 5, 10, 20 and then 40 seconds between attempts. A healthy run takes no extra time, and a failing step waits at most 75 seconds before failing with a message pointing to status.sigstore.dev.
-
-If a main run still fails after the push, re-running it does not help: ECR tags are immutable, and a re-run rebuilds the image under the same tag, which ECR rejects. Check status.sigstore.dev, then merge a new commit to main once Rekor is healthy.
-
-### Signing identity
-
-Images are signed inside this reusable workflow, so the signing identity is this workflow, not the calling repo. Anything that verifies the signature, such as the Kyverno policy, must match:
-
-- Issuer: `https://token.actions.githubusercontent.com`
-- Subject: `https://github.com/team-delta-golden-path/linkly-workflows/.github/workflows/build.yml@refs/tags/vX.Y.Z`
-
-Use an anchored regular expression for the subject, for example `^https://github\.com/team-delta-golden-path/linkly-workflows/\.github/workflows/build\.yml@refs/tags/v2\.[0-9]+\.[0-9]+$`.
+- [Build workflow details](docs/build-workflow.md)
+- [ADR-0011: image signing](https://github.com/team-delta-golden-path/linkly-golden-path/blob/main/docs/adrs/0011-cosign-keyless-verify-kyverno.md)
+- [Service template](https://github.com/team-delta-golden-path/linkly-service-template)
