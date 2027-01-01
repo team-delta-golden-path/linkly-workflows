@@ -1,8 +1,27 @@
-# linkly-workflows
+<p align="center">
+  <img src="assets/banner.png" alt="Linkly Workflows" width="100%">
+</p>
 
 The shared GitHub Actions workflow that builds, checks and signs the container image for each Linkly service. It lives in one place, so every service gets the same security checks without looking after its own pipeline.
 
 ## How it works
+
+```mermaid
+flowchart LR
+    call["Service calls<br/>the workflow"] --> build["Build image and<br/>list its packages"]
+    build --> scan{"Trivy scan"}
+    scan -- "High or critical found" --> stop["Build stops"]
+    scan -- "Clean, pull request" --> done["Run ends"]
+    scan -- "Clean, push to main" --> push["Publish<br/>to ECR"]
+    push --> sign["Sign image,<br/>attach SBOM"]
+
+    classDef path fill:#FFCE2E,stroke:#0A5C43,stroke-width:2px,color:#10261E
+    classDef done fill:#0A5C43,stroke:#FFCE2E,stroke-width:2px,color:#FFFFFF
+    classDef stop fill:#B3261E,stroke:#7A1610,stroke-width:2px,color:#FFFFFF
+    class call,build,scan,push path
+    class done,sign done
+    class stop stop
+```
 
 1. A service repository calls the workflow at a fixed release, such as `v2.0.3`.
 2. The workflow builds the service's image and lists every package inside it. This list is called an SBOM (software bill of materials).
